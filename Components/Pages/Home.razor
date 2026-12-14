@@ -1,0 +1,142 @@
+﻿@page "/"
+@implements IDisposable
+@inject UserSession UsrSsn
+@inject NavigationManager NavManager
+@inject Microsoft.Extensions.Configuration.IConfiguration Config
+@rendermode InteractiveServer
+
+<div class="container flex justify-center items-center h-full">
+    @if (!UsrSsn.IsConnected)
+    {
+        <div class="row justify-content-center w-full transform -translate-y-8">
+            <div class="col-md-5">
+                <form @onsubmit="LoginProcess" @onsubmit:preventDefault class="card shadow p-4">
+                    <h3 class="text-center mb-4">Login Openfire Chat</h3>
+
+                    @if (!string.IsNullOrEmpty(StatusMsg))
+                    {
+                        <div class="alert @(IsError ? "alert-danger" : "alert-success")">@StatusMsg</div>
+                    }
+
+                    <div class="mb-3">
+                        <label class="form-label">JID (Contoh: budi@@sub.domain.id)</label>
+                        <input name="jid" type="text" pattern="^[^\s@@]+@@[^\s@@]+$" class="form-control" @bind="InputJid" placeholder="budi@@sub.domain.ext" disabled="@OnLoad" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Password</label>
+                        <input name="password" type="password" class="form-control" @bind="InputPassword" placeholder="******" disabled="@OnLoad" />
+                    </div>
+
+                    <button class="btn btn-primary w-100" type="submit" disabled="@OnLoad">
+                        @if (OnLoad)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2"></span>
+                        }
+
+                        <span>@(OnLoad ? $"{CurState}..." : "Masuk Chat")</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+    }
+    else
+    {
+        <blockquote>Sudah Terhubung dengan Server...</blockquote>
+    }
+</div>
+
+@code {
+    private string InputJid = "";
+    private string InputPassword = "";
+    private string StatusMsg = "";
+    private string CurState = "";
+    private bool IsError = false;
+    private bool OnLoad = false;
+    private bool _loggingIn;
+    private TaskCompletionSource<bool>? _source;
+
+    protected override void OnInitialized()
+    {
+        UsrSsn.OnChanged += Refresh;
+    }
+
+    private async Task LoginProcess()
+    {
+        if (OnLoad) return;
+
+        _loggingIn = true;
+        try
+        {
+            await UsrSsn.DisconnectAsync();
+
+            _source = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            CurState = "Connecting";
+            StatusMsg = "";
+            OnLoad = true;
+            await UsrSsn.ConnectAsync(InputJid, InputPassword);
+
+            var finished = await Task.WhenAny(_source.Task, Task.Delay(TimeSpan.FromSeconds(20))) == _source.Task;
+
+            if (UsrSsn.IsConnected)
+            {
+                IsError = false;
+                StatusMsg = "Login Success";
+                CurState = "Redirecting";
+                await Task.Delay(Convert.ToInt32(Config["WebKitX:RedirectDelay"]));
+            }
+            else
+            {
+                IsError = true;
+                StatusMsg = finished
+                    ? "There is wrong credential, Please make sure Jid and Password correctly!"
+                    : "Server tidak merespons, coba lagi.";
+                OnLoad = false;
+            }
+        }
+        finally
+        {
+            _loggingIn = false;
+        }
+
+        if (!UsrSsn.IsConnected && OnLoad)
+        {
+            ResetForm();
+            StateHasChanged();
+        }
+    }
+
+    private void ResetForm()
+    {
+        OnLoad = false;
+        IsError = false;
+        StatusMsg = "";
+        CurState = "";
+        InputPassword = "";
+    }
+
+    private async void Refresh()
+    {
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                if (!UsrSsn.IsConnected && !_loggingIn && OnLoad)
+                    ResetForm();
+
+                StateHasChanged();
+            });
+            _source?.TrySetResult(true);
+        }
+        catch (Exception ex)
+        {
+            System.Console.WriteLine(ex);
+        }
+    }
+
+    public void Dispose()
+    {
+        UsrSsn.OnChanged -= Refresh;
+    }
+}

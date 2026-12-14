@@ -1,0 +1,280 @@
+﻿@implements IDisposable
+@using Ganss.Xss
+@using System.Text.RegularExpressions
+@inject UserSession UsrSsn
+
+<div class="cd-chat-head">
+    <button type="button" class="cd-hbtn" title="Minimize" @onclick="() => OnMinimize.InvokeAsync()">
+        <i class="fa-solid fa-arrow-left fa-sm"></i>
+    </button>
+    <div class="flex-grow-1 text-start" style="min-width: 0; padding-left: 6px;">
+        <div class="cd-chat-head fw-semibold text-truncate" style="padding: 0; overflow: visible;">
+            <span class="cd-dot @DotClass()"></span>
+            <p style="margin: 0;">@NameOf()</p>
+        </div>
+        <small class="cd-sub">@StatusText()</small>
+    </div>
+    <button type="button" class="cd-hbtn" title="Tutup" @onclick="() => OnClose.InvokeAsync()">×</button>
+</div>
+
+<div class="cd-scroll cd-messages">
+    <div class="p-3">
+        @if (Loading)
+        {
+            <p class="text-center text-muted mb-0">Memuat pesan…</p>
+        }
+        else if (Messages.Count == 0)
+        {
+            <p class="text-center text-muted mb-0">Belum ada pesan. Mulai percakapan.</p>
+        }
+        @{
+            var lastDay = DateTime.MinValue;
+        }
+        @foreach (var m in Messages.OrderBy(x => x.At))
+        {
+            <div>
+                @{
+                    var day = m.At.Date;
+                    if (day != lastDay)
+                    {
+                        <div class="d-flex justify-content-center my-2">
+                            <span class="cd-day">@DayLabel(day)</span>
+                        </div>
+                        lastDay = day;
+                    }
+                }
+                <div class="d-flex mb-2 @(m.IsMine ? "justify-content-end" : "justify-content-start")">
+                    <div class="cd-bubble @(m.IsMine ? "cd-mine" : "cd-theirs")">
+                        <div class="cd-text">@Emot(m.Text)</div>
+                        <small class="cd-time">@m.At.ToString("HH:mm")</small>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Key { get; set; } = "";
+    [Parameter] public int Version { get; set; }
+
+    [Parameter] public EventCallback OnMinimize { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private List<ChatModel> Messages = new();
+    private bool Loading;
+    private string? _loadedKey;
+    private int _loadedVersion;
+
+    protected override void OnInitialized() => UsrSsn.OnChanged += OnSession;
+    public void Dispose() => UsrSsn.OnChanged -= OnSession;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var keyChanged = _loadedKey != Key;
+        if (!keyChanged && _loadedVersion == Version) return;
+
+        _loadedKey = Key;
+        _loadedVersion = Version;
+        var key = Key;
+
+        if (keyChanged)
+        {
+            Messages = new();
+            Loading = true;
+        }
+
+        var result = await UsrSsn.Load(key);
+        if (_loadedKey == key)
+        {
+            Messages = result;
+            Loading = false;
+        }
+    }
+
+    private void OnSession() => _ = InvokeAsync(async () =>
+    {
+        if (!Loading)
+            Messages = await UsrSsn.Load(Key);
+        StateHasChanged();
+    });
+
+    private string JidOfKey() =>
+        UsrSsn.Contacts?.Values.FirstOrDefault(j => j.Split('@')[0].Equals(Key, StringComparison.OrdinalIgnoreCase)) ?? Key;
+
+    private string NameOf() =>
+        UsrSsn.Contacts?.FirstOrDefault(c => c.Value.Split('@')[0].Equals(Key, StringComparison.OrdinalIgnoreCase)).Key ?? Key;
+
+    private KeyValuePair<string, string> State() =>
+        UsrSsn.GetState(JidOfKey().ToLowerInvariant()).FirstOrDefault();
+
+    private string StatusText()
+    {
+        var s = State();
+        return string.IsNullOrEmpty(s.Value) ? s.Key : $"{s.Key} · {s.Value}";
+    }
+
+    private string DotClass() => State().Key?.ToLowerInvariant() switch
+    {
+        "online" => "bg-success",
+        "away" or "xa" => "bg-warning",
+        "dnd" => "bg-danger",
+        _ => "bg-secondary"
+    };
+
+    private static string DayLabel(DateTime day)
+    {
+        var diff = (DateTime.Today - day).Days;
+        return diff == 0 ? "Hari Ini"
+             : diff == 1 ? "Kemarin"
+             : day.ToString("dd/MM/yyyy");
+    }
+
+    private static readonly Dictionary<string, string> Emots = new(StringComparer.OrdinalIgnoreCase)
+    {
+        { ">:o",     "😠" },
+        { ";-)",     "😉" },
+        { ":-[",     "😳" },
+        { "?:|",     "🤨" },
+        { "B-)",     "😎" },
+        { ":'(",     "😢" },
+        { "]:)",     "😈" },
+        { ":-D",     "😃" },
+        { ":-)",     "🙂" },
+        { ":^0",     "😲" },
+        { "(!)",     "⚠️" },
+        { ":x",      "🤐" },
+        { ";\\",     "😕" },
+        { ":-(",     "🙁" },
+        { ":|",      "😐" },
+        { ":0",      "😮" },
+        { ":-p",     "😛" },
+        { "(i)",     "💡" },
+        { "(-)",     "👎" },
+        { "(+)",     "👍" },
+        { "(heart)", "❤️" },
+    };
+
+    private static readonly string[] AllowedTagList =
+    {
+        "p", "div", "span", "br", "hr",
+        "b", "strong", "i", "em", "u", "s", "strike", "del", "ins", "mark", "small", "sub", "sup",
+        "code", "pre", "kbd", "blockquote",
+        "ul", "ol", "li", "dl", "dt", "dd",
+        "h1", "h2", "h3", "h4", "h5", "h6",
+        "table", "thead", "tbody", "tfoot", "tr", "td", "th", "caption",
+        "a", "img"
+    };
+
+    private static readonly string[] AllowedAttrList = { "href", "src", "alt", "title", "colspan", "rowspan", "style" };
+
+    private static readonly string[] AllowedCssList =
+    {
+        "color", "background-color", "font-weight", "font-style", "font-size", "font-family",
+        "text-decoration", "text-align", "vertical-align", "list-style-type", "width",
+        "border", "border-top", "border-bottom", "border-left", "border-right",
+        "border-color", "border-style", "border-width", "border-collapse", "border-spacing",
+        "padding", "padding-top", "padding-bottom", "padding-left", "padding-right",
+        "margin", "margin-top", "margin-bottom", "margin-left", "margin-right"
+    };
+
+    private static readonly HashSet<string> AllowedTagNames = new(AllowedTagList, StringComparer.OrdinalIgnoreCase);
+    private static readonly Regex AnyTag = new("<(/?)([a-zA-Z][a-zA-Z0-9]*)([^<>]*)>", RegexOptions.Compiled);
+    private static readonly Regex DataImage = new("^data:image/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=]+$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex ImageUrl = new("^https?://\\S+\\.(?:png|jpe?g|gif|webp)(?:\\?\\S*)?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex LeadEmpty = new("^(?:\\s|<br\\s*/?>|<(p|div)>(?:\\s|&nbsp;|<br\\s*/?>)*</\\1>)+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex TailEmpty = new("(?:\\s|<br\\s*/?>|<(p|div)>(?:\\s|&nbsp;|<br\\s*/?>)*</\\1>)+$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex BlockTag = new("<(?:p|div|table|ul|ol|li|hr|h[1-6]|blockquote|dl)\\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex BetweenTags = new(">\\s*\\r?\\n\\s*<", RegexOptions.Compiled);
+    private static readonly Regex TagSplit = new("(<[^>]*>)", RegexOptions.Compiled);
+
+    private static bool IsHttp(string u) =>
+        u.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || u.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+    private static readonly HtmlSanitizer Sanitizer = CreateSanitizer();
+
+    private static HtmlSanitizer CreateSanitizer()
+    {
+        var s = new HtmlSanitizer();
+
+        s.AllowedTags.Clear();
+        foreach (var t in AllowedTagList) s.AllowedTags.Add(t);
+
+        s.KeepChildNodes = true;
+
+        s.AllowedAttributes.Clear();
+        foreach (var a in AllowedAttrList) s.AllowedAttributes.Add(a);
+
+        s.AllowedCssProperties.Clear();
+        foreach (var c in AllowedCssList) s.AllowedCssProperties.Add(c);
+
+        s.AllowedSchemes.Clear();
+        s.AllowedSchemes.Add("http");
+        s.AllowedSchemes.Add("https");
+        s.AllowedSchemes.Add("data");
+
+        s.PostProcessNode += (_, e) =>
+        {
+            if (e.Node is not AngleSharp.Dom.IElement el) return;
+
+            if (el.LocalName == "a")
+            {
+                if (!IsHttp(el.GetAttribute("href") ?? "")) el.RemoveAttribute("href");
+                el.SetAttribute("target", "_blank");
+                el.SetAttribute("rel", "noopener noreferrer");
+            }
+            else if (el.LocalName == "img")
+            {
+                var src = el.GetAttribute("src") ?? "";
+                if (!IsHttp(src) && !DataImage.IsMatch(src)) el.RemoveAttribute("src");
+                el.RemoveAttribute("style");
+                el.SetAttribute("class", "cd-img");
+                el.SetAttribute("loading", "lazy");
+                el.SetAttribute("referrerpolicy", "no-referrer");
+            }
+        };
+        return s;
+    }
+
+    private static string EscapeUnknownTags(string text) =>
+        AnyTag.Replace(text, m =>
+        {
+            var attrs = m.Groups[3].Value.Trim();
+            var keep = AllowedTagNames.Contains(m.Groups[2].Value)
+                       && (attrs.Length == 0 || attrs == "/" || attrs.Contains('='));
+            return keep ? m.Value : "&lt;" + m.Value[1..];
+        });
+
+    private static string TrimEmptyBlocks(string html) =>
+        TailEmpty.Replace(LeadEmpty.Replace(html, ""), "");
+
+    private static MarkupString Emot(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return new MarkupString("");
+
+
+        var trimmed = text.Trim();
+        if (ImageUrl.IsMatch(trimmed))
+        {
+            var u = System.Net.WebUtility.HtmlEncode(trimmed);
+            return new MarkupString(
+                $"<a href=\"{u}\" target=\"_blank\" rel=\"noopener noreferrer\">" +
+                $"<img class=\"cd-img\" src=\"{u}\" alt=\"gambar\" loading=\"lazy\" referrerpolicy=\"no-referrer\"></a>");
+        }
+
+        var html = TrimEmptyBlocks(Sanitizer.Sanitize(EscapeUnknownTags(text)));
+
+        if (BlockTag.IsMatch(html))
+            html = BetweenTags.Replace(html, "><");
+
+        var parts = TagSplit.Split(html);
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (parts[i].StartsWith('<')) continue;
+            parts[i] = string.Join(" ", parts[i].Split(' ')
+                .Select(w => Emots.TryGetValue(System.Net.WebUtility.HtmlDecode(w), out var e) ? e : w));
+        }
+        return new MarkupString(string.Concat(parts));
+    }
+}

@@ -1,0 +1,134 @@
+﻿@using System.Text.RegularExpressions
+@implements IDisposable
+@inject UserSession UsrSsn
+
+<div class="cd-bar">
+    <input class="form-control form-control-sm" placeholder="Cari kontak" autocomplete="off"
+           @bind="Search" @bind:event="oninput"
+           @onfocus="FocusIn" @onblur="FocusOut" />
+
+    @if (OnLogout.HasDelegate)
+    {
+        <button type="button" class="cd-barbtn" title="Keluar" aria-label="Keluar" @onclick="() => OnLogout.InvokeAsync()">
+            <i class="fa-solid fa-right-from-bracket"></i>
+        </button>
+    }
+</div>
+
+@if (ShowAll || Search.Length > 0)
+{
+    var contacts = Filtered();
+    <div class="cd-results list-group list-group-flush">
+        <div class="cd-label">@(Search.Length > 0 ? "Hasil pencarian" : "Kontak")</div>
+        @foreach (var name in contacts)
+        {
+            var key = KeyOf(name);
+            var unread = UnreadOf?.Invoke(key) ?? 0;
+            <button type="button" class="list-group-item list-group-item-action d-flex align-items-center gap-2"
+                    @onclick="() => Pick(key)">
+                <span class="cd-dot @DotClass(key)"></span>
+                <span class="text-start flex-grow-1" style="min-width: 0;">
+                    <span class="d-block @(unread > 0 ? "fw-semibold" : "")">@name</span>
+                    @if (UsrSsn.Drafts.TryGetValue(key, out var draft))
+                    {
+                        <small class="d-block text-truncate"><span class="text-danger">Draft:</span> <span class="text-muted">@Plain(draft)</span></small>
+                    }
+                    else
+                    {
+                        <small class="text-muted">@StatusText(key)</small>
+                    }
+                </span>
+                @if (unread > 0)
+                {
+                    <span class="cd-count">@(unread > 99 ? "99+" : unread.ToString())</span>
+                }
+            </button>
+        }
+        @if (contacts.Count == 0)
+        {
+            <p class="text-center text-muted p-3 mb-0">Kontak tidak ditemukan.</p>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public bool ShowAll { get; set; }
+    [Parameter] public EventCallback<string> OnPick { get; set; }
+
+    [Parameter] public EventCallback OnLogout { get; set; }
+
+    [Parameter] public Func<string, int>? UnreadOf { get; set; }
+
+    public void Refresh() => _ = InvokeAsync(StateHasChanged);
+
+    [Parameter] public Action<bool>? OnFocusChanged { get; set; }
+
+    private void FocusIn() => OnFocusChanged?.Invoke(true);
+    private void FocusOut() => OnFocusChanged?.Invoke(false);
+
+    private string Search = "";
+
+    private static readonly Regex HtmlBreaks = new("<br\\s*/?>|</p>|</div>|</li>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex HtmlTags = new("<[^>]*>", RegexOptions.Compiled);
+    private static readonly Regex Spaces = new("\\s+", RegexOptions.Compiled);
+
+    private static string Plain(string? html)
+    {
+        if (string.IsNullOrEmpty(html)) return "";
+        var t = HtmlTags.Replace(HtmlBreaks.Replace(html, " "), "");
+        t = System.Net.WebUtility.HtmlDecode(t).Replace('\u00a0', ' ');
+        return Spaces.Replace(t, " ").Trim();
+    }
+
+    protected override void OnInitialized() => UsrSsn.OnChanged += OnSession;
+    public void Dispose() => UsrSsn.OnChanged -= OnSession;
+
+    private void OnSession() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task Pick(string key)
+    {
+        Search = "";
+        await OnPick.InvokeAsync(key);
+    }
+
+    private static int Rank(string? show) => show?.ToLowerInvariant() switch
+    {
+        "online" => 0,
+        "away" => 1,
+        "dnd" => 2,
+        "xa" => 3,
+        _ => 9
+    };
+
+    private List<string> Filtered() =>
+        (UsrSsn.ContactsName ?? new()).ToList()
+            .Where(n => n.Contains(Search, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(n => Rank(State(KeyOf(n)).Key))
+            .ThenBy(n => n, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    private string JidOf(string name) =>
+        UsrSsn.Contacts != null && UsrSsn.Contacts.TryGetValue(name, out var j) ? j : name;
+
+    private string KeyOf(string name) => JidOf(name).Split('@')[0];
+
+    private string JidOfKey(string key) =>
+        UsrSsn.Contacts?.Values.FirstOrDefault(j => j.Split('@')[0].Equals(key, StringComparison.OrdinalIgnoreCase)) ?? key;
+
+    private KeyValuePair<string, string> State(string key) =>
+        UsrSsn.GetState(JidOfKey(key).ToLowerInvariant()).FirstOrDefault();
+
+    private string StatusText(string key)
+    {
+        var s = State(key);
+        return string.IsNullOrEmpty(s.Value) ? s.Key : $"{s.Key} · {s.Value}";
+    }
+
+    private string DotClass(string key) => State(key).Key?.ToLowerInvariant() switch
+    {
+        "online" => "bg-success",
+        "away" or "xa" => "bg-warning",
+        "dnd" => "bg-danger",
+        _ => "bg-secondary"
+    };
+}

@@ -1,0 +1,78 @@
+﻿@implements IDisposable
+@inject UserSession UsrSsn
+
+@{
+    var tabs = SortedTabs();
+}
+@if (tabs.Count > 0)
+{
+    <div class="cd-rail">
+        @foreach (var key in tabs)
+        {
+            var unread = UnreadOf?.Invoke(key) ?? 0;
+            <div class="cd-av" title="@(NameOf(key) + (HasDraft(key) ? " (draft)" : ""))" @key="key" @onclick="() => OnOpen.InvokeAsync(key)">
+                @Initials(NameOf(key))
+                @if (HasDraft(key))
+                {
+                    <span class="cd-draft">✎</span>
+                }
+                @if (unread > 0)
+                {
+                    <span class="cd-unread">@(unread > 99 ? "99+" : unread.ToString())</span>
+                }
+                <span class="cd-dot cd-badge @DotClass(key)"></span>
+                <button type="button" class="cd-x" title="Tutup chat" @onclick="() => OnCloseTab.InvokeAsync(key)" @onclick:stopPropagation="true">×</button>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public Func<string, int>? UnreadOf { get; set; }
+
+    [Parameter] public Func<string, DateTime>? ActivityOf { get; set; }
+
+    [Parameter] public EventCallback<string> OnOpen { get; set; }
+    [Parameter] public EventCallback<string> OnCloseTab { get; set; }
+
+    protected override void OnInitialized() => UsrSsn.OnChanged += OnSession;
+    public void Dispose() => UsrSsn.OnChanged -= OnSession;
+
+    private void OnSession() => _ = InvokeAsync(StateHasChanged);
+
+    public void Refresh() => _ = InvokeAsync(StateHasChanged);
+
+    private List<string> SortedTabs() =>
+        (UsrSsn.OpenedTab ?? new()).ToList()
+            .OrderByDescending(k => ActivityOf?.Invoke(k) ?? DateTime.MinValue)
+            .ToList();
+
+    private bool HasDraft(string key) => UsrSsn.Drafts.ContainsKey(key);
+
+    private string JidOfKey(string key) =>
+        UsrSsn.Contacts?.Values.FirstOrDefault(j => j.Split('@')[0].Equals(key, StringComparison.OrdinalIgnoreCase)) ?? key;
+
+    private string NameOf(string key) =>
+        UsrSsn.Contacts?.FirstOrDefault(c => c.Value.Split('@')[0].Equals(key, StringComparison.OrdinalIgnoreCase)).Key ?? key;
+
+    private static string Initials(string name)
+    {
+        var parts = name.Split(new[] { ' ', '.', '_', '-' }, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return "?";
+        var s = parts.Length == 1
+            ? parts[0][..Math.Min(2, parts[0].Length)]
+            : $"{parts[0][0]}{parts[1][0]}";
+        return s.ToUpperInvariant();
+    }
+
+    private KeyValuePair<string, string> State(string key) =>
+        UsrSsn.GetState(JidOfKey(key).ToLowerInvariant()).FirstOrDefault();
+
+    private string DotClass(string key) => State(key).Key?.ToLowerInvariant() switch
+    {
+        "online" => "bg-success",
+        "away" or "xa" => "bg-warning",
+        "dnd" => "bg-danger",
+        _ => "bg-secondary"
+    };
+}

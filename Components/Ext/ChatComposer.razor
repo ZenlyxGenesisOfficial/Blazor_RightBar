@@ -1,0 +1,63 @@
+﻿<div class="cd-compose" @onfocusin="FocusIn" @onfocusout="FocusOut">
+    <div style="flex: 1 1 auto; min-width: 0;">
+        <Editor Value="@_initial"
+                ValueChanged="OnChanged"
+                IsEditor="true"
+                ShowSubmit="false"
+                Height="70"
+                PlaceHolder="Tulis pesan…"
+                ToolbarItems="@_toolbar" />
+    </div>
+
+    <button type="button" class="btn btn-primary"
+            style="width: 39px; height: 39px; padding: 0; flex: none;"
+            @onclick="SendClick">
+        <i class="fa fa-check"></i>
+    </button>
+</div>
+
+@code {
+    [Parameter] public string? InitialValue { get; set; }
+    [Parameter] public Action<string>? OnDraft { get; set; }
+    [Parameter] public Func<string, Task>? OnSend { get; set; }
+    [Parameter] public Action<bool>? OnFocus { get; set; }
+
+    private string _initial = "";
+    private string _current = "";
+    private bool _rendered;
+
+    private readonly List<object> _toolbar = new()
+    {
+        new List<object> { "font", new List<string> { "bold", "italic", "underline", "clear" } },
+        new List<object> { "para", new List<string> { "ul", "ol" } },
+        new List<object> { "insert", new List<string> { "link" } }
+    };
+
+    protected override void OnInitialized()
+    {
+        _initial = InitialValue ?? "";
+        _current = _initial;
+    }
+
+    protected override bool ShouldRender() => !_rendered;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) _rendered = true;
+    }
+
+    private void OnChanged(string? value)
+    {
+        _current = value ?? "";
+        OnDraft?.Invoke(_current);
+    }
+
+    private void FocusIn() => OnFocus?.Invoke(true);
+    private void FocusOut() => OnFocus?.Invoke(false);
+
+    private async Task SendClick()
+    {
+        if (OnSend is not null)
+            await OnSend(_current);
+    }
+}

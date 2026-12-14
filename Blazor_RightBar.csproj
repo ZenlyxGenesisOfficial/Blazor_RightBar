@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <UserSecretsId>60560d4c-883f-4b46-bdcd-cfe59d0c1ec6</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="Components\Ext\ChatText.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="Components\Ext\ChatText.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BootstrapBlazor" Version="11.1.1" />
+    <PackageReference Include="BootstrapBlazor.FontAwesome" Version="11.0.0" />
+    <PackageReference Include="BootstrapBlazor.SummerNote" Version="11.0.1" />
+    <PackageReference Include="BootstrapBlazor.Theme.Fluent" Version="11.0.0" />
+    <PackageReference Include="HtmlSanitizer" Version="11.0.74" />
+    <PackageReference Include="XmppDotNet" Version="3.3.0" />
+    <PackageReference Include="XmppDotNet.Extensions" Version="3.3.0" />
+    <PackageReference Include="XmppDotNet.Srv" Version="3.3.0" />
+    <PackageReference Include="XmppDotNet.Transport.Socket" Version="3.3.0" />
+    <PackageReference Include="XmppDotNet.Transport.WebSocket" Version="3.3.0" />
+  </ItemGroup>
+
+</Project>

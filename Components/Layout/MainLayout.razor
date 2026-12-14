@@ -1,0 +1,29 @@
+﻿@inherits LayoutComponentBase
+
+<div class="page">
+    <div class="sidebar">
+        <NavMenu />
+    </div>
+
+    <BootstrapBlazorRoot>
+        <main>
+            <div class="top-row px-4">
+                <a href="https://microsoft.com" target="_blank">About</a>
+            </div>
+
+            <div class="d-flex align-items-stretch position-relative">
+                <article class="content px-4 flex-grow-1">
+                    @Body
+                </article>
+
+                <DrawerMenu />
+            </div>
+        </main>
+    </BootstrapBlazorRoot>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>

@@ -1,0 +1,47 @@
+﻿<div class="@Class">
+    <div style="flex: 1 1 auto; min-width: 0;">
+        <Editor Value="@Value"
+                ValueChanged="@OnValueChanged"
+                IsEditor="@IsEditor"
+                ShowSubmit="false"
+                Height="@Height"
+                PlaceHolder="@PlaceHolder"
+                ToolbarItems="@ToolbarItems" />
+    </div>
+
+    <button type="button" class="btn btn-primary"
+            style="width: 39px; height: 39px; padding: 0; flex: none;"
+            @onclick="OnClickButton">
+        <i class="fa fa-check"></i>
+    </button>
+</div>
+
+<style>
+    .editor .note-editor .note-statusbar{
+        display: none;
+    }
+</style>
+
+@code {
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    [Parameter] public EventCallback OnClickButton { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public int Height { get; set; } = 80;
+    [Parameter] public string PlaceHolder { get; set; } = "Write Here...";
+    [Parameter] public bool IsEditor { get; set; } = true;
+
+    [Parameter]
+    public List<object> ToolbarItems { get; set; } = new()
+    {
+        new List<object> { "font", new List<string> { "bold", "italic", "underline", "clear" } },
+        new List<object> { "para", new List<string> { "ul", "ol" } },
+        new List<object> { "insert", new List<string> { "link" } }
+    };
+
+    private async Task OnValueChanged(string? newValue)
+    {
+        Value = newValue;
+        await ValueChanged.InvokeAsync(newValue);
+    }
+}

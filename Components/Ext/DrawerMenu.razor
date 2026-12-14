@@ -1,0 +1,835 @@
+﻿@rendermode InteractiveServer
+@using System.Text.RegularExpressions
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject UserSession UsrSsn
+@inject IJSRuntime JS
+@inject BrowserAccountStore Accounts
+
+<DrawerTrigger @ref="_trigger" Hidden="@IsOpen" UnreadContacts="@(() => _unread.Count)" OnOpen="OpenDrawer" />
+
+<Drawer Placement="Placement.Right" @bind-IsOpen="IsOpen" @bind-IsOpen:after="OnOpenChanged"
+        BodyScroll="true" IsBackdrop="true" AllowResize="true" Width="350px">
+    @if (UsrSsn.IsConnected)
+    {
+        <div class="cd-root" data-bs-theme="light">
+
+            <ChatRail @ref="_rail" UnreadOf="@UnreadOf" ActivityOf="@ActivityOf" OnOpen="Open" OnCloseTab="CloseTab" />
+
+            <div class="cd-main">
+                <ContactSearch @ref="_search" ShowAll="@(Active is null)" UnreadOf="@UnreadOf" OnPick="Open" OnFocusChanged="@OnSearchFocus" OnLogout="Logout" />
+
+                @if (Active is not null)
+                {
+                    <ChatPane Key="@Active" Version="_chatVersion" OnMinimize="Minimize" OnClose="CloseActive" />
+                    <ChatComposer @key="_inputKey" InitialValue="@Draft" OnDraft="@OnDraftChanged" OnSend="@Send" OnFocus="@OnEditorFocus" />
+                }
+            </div>
+        </div>
+    }
+    else
+    {
+        <p style="display: block; width: 100%; text-align: center;">
+            Log In to start chatting!
+        </p>
+    }
+</Drawer>
+
+<style>
+    .cd-root {
+        --cd-blue: #3d6db5;
+        --cd-tint: #e8f0fb;
+        --cd-rail: #d9e5f4;
+        --cd-line: #d3deec;
+        --cd-chat-bg: #f1f5fa;
+        --cd-ink: #1f2a37;
+        --cd-slate: #64748b;
+        --cd-offset: 0px;
+        display: flex;
+        height: calc(100dvh - var(--cd-offset));
+        overflow: hidden;
+        background: #fff;
+        color: var(--cd-ink);
+    }
+
+    .drawer-body:has(.cd-root) {
+        padding: 0;
+    }
+    
+    .cd-rail {
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: .7rem;
+        padding: .7rem .55rem;
+        background: var(--cd-rail);
+        border-right: 1px solid var(--cd-line);
+        overflow-y: auto;
+    }
+
+    .cd-av {
+        position: relative;
+        flex: none;
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #fff;
+        color: var(--cd-blue);
+        font-size: .85rem;
+        font-weight: 600;
+        cursor: pointer;
+        user-select: none;
+        box-shadow: 0 1px 3px rgba(61, 109, 181, .25);
+    }
+
+    .cd-av:hover {
+        background: var(--cd-tint);
+    }
+
+    .cd-badge {
+        position: absolute;
+        right: -1px;
+        bottom: -1px;
+        width: 13px;
+        height: 13px;
+        border: 2px solid var(--cd-rail);
+    }
+
+    .cd-x {
+        display: none;
+        position: absolute;
+        top: -5px;
+        right: -5px;
+        width: 17px;
+        height: 17px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: var(--cd-slate);
+        color: #fff;
+        font-size: 12px;
+        line-height: 17px;
+    }
+
+    .cd-av:hover .cd-x {
+        display: block;
+    }
+
+    .cd-draft {
+        position: absolute;
+        left: -3px;
+        top: -3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #ffc107;
+        color: #212529;
+        font-size: 10px;
+        line-height: 16px;
+        text-align: center;
+    }
+
+    .cd-unread {
+        position: absolute;
+        top: -6px;
+        right: -6px;
+        min-width: 17px;
+        height: 17px;
+        padding: 0 4px;
+        border-radius: 9px;
+        background: #e5484d;
+        color: #fff;
+        font-size: .65rem;
+        font-weight: 700;
+        line-height: 17px;
+        text-align: center;
+    }
+
+    .cd-count {
+        flex: none;
+        min-width: 20px;
+        height: 20px;
+        padding: 0 6px;
+        border-radius: 10px;
+        background: #e5484d;
+        color: #fff;
+        font-size: .7rem;
+        font-weight: 700;
+        line-height: 20px;
+        text-align: center;
+    }
+
+    .cd-main {
+        flex: 1;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+    }
+
+    .cd-bar {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: .4rem;
+        height: 3rem;
+        box-sizing: border-box;
+        padding: .5rem;
+        background: var(--cd-tint);
+        border-bottom: 1px solid var(--cd-line);
+    }
+
+    .cd-bar .form-control {
+        flex: 1;
+        min-width: 0;
+        border-color: var(--cd-line);
+    }
+
+    .cd-barbtn {
+        flex: none;
+        width: 31px;
+        height: 31px;
+        padding: 0;
+        border: 1px solid var(--cd-line);
+        border-radius: .375rem;
+        background: #fff;
+        color: var(--cd-slate);
+        line-height: 1;
+    }
+
+    .cd-barbtn:hover {
+        color: #e5484d;
+        border-color: #e5484d;
+    }
+
+    .cd-results {
+        position: absolute;
+        top: 3rem;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 5;
+        overflow-y: auto;
+        background: #fff;
+    }
+
+    .cd-results .list-group-item {
+        background: transparent;
+        color: var(--cd-ink);
+        border-color: #e8eef6;
+    }
+    
+    .cd-results .list-group-item-action:hover {
+        background: #eef4fc;
+    }
+
+    .cd-label {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        padding: .4rem .9rem;
+        background: #f6f8fc;
+        border-bottom: 1px solid #e8eef6;
+        color: var(--cd-slate);
+        font-size: .7rem;
+        letter-spacing: .06em;
+        text-transform: uppercase;
+    }
+
+    .cd-chat-head {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: .6rem;
+        padding: .55rem .75rem;
+        background: var(--cd-blue);
+        color: #fff;
+    }
+
+    .cd-chat-head .cd-dot {
+        box-shadow: 0 0 0 2px rgba(255, 255, 255, .85);
+    }
+
+    .cd-sub {
+        color: rgba(255, 255, 255, .78);
+    }
+
+    .cd-hbtn {
+        flex: none;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border: 0;
+        border-radius: .4rem;
+        background: rgba(255, 255, 255, .18);
+        color: #fff;
+        line-height: 1;
+    }
+
+    .cd-hbtn:hover {
+        background: rgba(255, 255, 255, .32);
+    }
+
+    .cd-scroll {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+    }
+
+    .cd-messages {
+        display: flex;
+        flex-direction: column-reverse;
+        background: var(--cd-chat-bg);
+    }
+
+    .cd-bubble {
+        max-width: 82%;
+        padding: .4rem .7rem;
+        border-radius: 1rem;
+        text-align: left;
+        word-break: break-word;
+    }
+
+    .cd-text {
+        white-space: pre-wrap;
+    }
+
+    .cd-text > :last-child {
+        margin-bottom: 0;
+    }
+
+    .cd-img {
+        display: block;
+        max-width: 100%;
+        max-height: 240px;
+        height: auto;
+        border-radius: .6rem;
+    }
+
+    .cd-bubble p {
+        margin: 0;
+    }
+
+    .cd-bubble ul, .cd-bubble ol {
+        margin: .2rem 0;
+        padding-left: 1.2rem;
+    }
+
+    .cd-bubble a, .cd-bubble code {
+        color: inherit;
+    }
+
+    .cd-bubble a {
+        text-decoration: underline;
+    }
+
+    .cd-bubble h1, .cd-bubble h2, .cd-bubble h3, .cd-bubble h4, .cd-bubble h5, .cd-bubble h6 {
+        margin: .25rem 0;
+        font-size: 1rem;
+        font-weight: 700;
+    }
+
+    .cd-bubble hr {
+        margin: .4rem 0;
+        border: 0;
+        border-top: 1px solid currentColor;
+        opacity: .35;
+    }
+
+    .cd-bubble blockquote {
+        margin: .25rem 0;
+        padding-left: .6rem;
+        border-left: 3px solid rgba(128, 128, 128, .5);
+    }
+
+    .cd-bubble pre {
+        margin: .25rem 0;
+        padding: .3rem .5rem;
+        border-radius: .4rem;
+        background: rgba(0, 0, 0, .08);
+        white-space: pre-wrap;
+        overflow-x: auto;
+    }
+
+    .cd-bubble code {
+        font-size: .85em;
+    }
+
+    .cd-bubble table {
+        display: block;
+        max-width: 100%;
+        margin: .25rem 0;
+        overflow-x: auto;
+        border-collapse: collapse;
+    }
+
+    .cd-bubble th, .cd-bubble td {
+        padding: .2rem .45rem;
+        border: 1px solid rgba(128, 128, 128, .45);
+        vertical-align: top;
+    }
+
+    .cd-bubble th {
+        font-weight: 700;
+    }
+
+    .cd-mine {
+        background: var(--cd-blue);
+        color: #fff;
+        border-bottom-right-radius: .3rem;
+    }
+
+    .cd-theirs {
+        background: #fff;
+        color: var(--cd-ink);
+        border: 1px solid #dfe7f2;
+        border-bottom-left-radius: .3rem;
+    }
+
+    .cd-time {
+        display: block;
+        margin-top: .15rem;
+        font-size: .68rem;
+        line-height: 1.1;
+        text-align: right;
+        opacity: .7;
+    }
+
+    .cd-day {
+        display: inline-block;
+        padding: .1rem .75rem;
+        border-radius: 2rem;
+        background: #dbe5f3;
+        color: #53657d;
+        font-size: .75rem;
+    }
+
+    .cd-compose {
+        flex: none;
+        display: flex;
+        align-items: flex-start;
+        gap: .5rem;
+        padding: .5rem;
+        background: #fff;
+        border-top: 1px solid var(--cd-line);
+    }
+
+    .cd-compose .note-resizebar,
+    .cd-compose .note-statusbar {
+        display: none !important;
+    }
+
+    .cd-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        flex: none;
+        display: inline-block;
+    }
+</style>
+
+    @code {
+    private bool IsOpen = false;
+    private string? Active;
+    private string Draft = "";    
+
+    private int _inputKey;
+    private int _chatVersion; 
+
+    private DrawerTrigger? _trigger;
+    private ChatRail? _rail;
+    private ContactSearch? _search;
+
+    private void RefreshSide()
+    {
+        _trigger?.Refresh();
+        _rail?.Refresh();
+        _search?.Refresh();
+    }
+
+    private bool _editorFocused;
+    private bool _searchFocused;
+    private bool _dirty;
+    private bool Typing => _editorFocused || _searchFocused;
+
+    private void OnEditorFocus(bool on) { _editorFocused = on; FlushIfIdle(); }
+    private void OnSearchFocus(bool on) { _searchFocused = on; FlushIfIdle(); }
+
+    private void FlushIfIdle()
+    {
+        if (Typing || !_dirty) return;
+        _dirty = false;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void MarkDirty()
+    {
+        if (Typing) _dirty = true;
+        else StateHasChanged();
+    }
+
+    private readonly Dictionary<string, int> _unread = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly Dictionary<string, DateTime> _lastActivity = new(StringComparer.OrdinalIgnoreCase);
+
+    private int UnreadOf(string key) => _unread.GetValueOrDefault(key);
+    private DateTime ActivityOf(string key) => _lastActivity.GetValueOrDefault(key, DateTime.MinValue);
+
+    private void PushTab(string key)
+    {
+        _lastActivity.TryAdd(key, DateTime.Now);
+        var tabs = UsrSsn.OpenedTab;
+        if (tabs is null) { UsrSsn.OpenedTab = new() { key }; return; }
+        tabs.Remove(key);
+        tabs.Insert(0, key);
+    }
+
+    private void EnsureTab(string key)
+    {
+        var tabs = UsrSsn.OpenedTab;
+        if (tabs is null) UsrSsn.OpenedTab = new() { key };
+        else if (!tabs.Contains(key)) tabs.Insert(0, key);
+    }
+
+    private static readonly Regex HtmlTags = new("<[^>]*>", RegexOptions.Compiled);
+    private static readonly Regex HtmlBreaks = new("<br\\s*/?>|</p>|</div>|</li>|</tr>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex Spaces = new("\\s+", RegexOptions.Compiled);
+    private static readonly Regex ImageUrl = new("^https?://\\S+\\.(?:png|jpe?g|gif|webp)(?:\\?\\S*)?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex LeadEmpty = new("^(?:\\s|<br\\s*/?>|<(p|div)>(?:\\s|&nbsp;|<br\\s*/?>)*</\\1>)+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex TailEmpty = new("(?:\\s|<br\\s*/?>|<(p|div)>(?:\\s|&nbsp;|<br\\s*/?>)*</\\1>)+$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static string TrimEmptyBlocks(string html) =>
+        TailEmpty.Replace(LeadEmpty.Replace(html, ""), "");
+
+    private static string PlainText(string? html)
+    {
+        if (string.IsNullOrEmpty(html)) return "";
+        var t = HtmlTags.Replace(HtmlBreaks.Replace(html, " "), "");
+        t = System.Net.WebUtility.HtmlDecode(t).Replace('\u00a0', ' ');
+        return Spaces.Replace(t, " ").Trim();
+    }
+
+    private static bool IsBlank(string? html) => PlainText(html).Length == 0;
+
+    private void SaveDraft()
+    {
+        if (Active is null) return;
+        if (IsBlank(Draft)) UsrSsn.Drafts.Remove(Active);
+        else UsrSsn.Drafts[Active] = Draft;
+    }
+
+    private void OnDraftChanged(string value)
+    {
+        Draft = value;
+        SaveDraft();
+    }
+
+    private IJSObjectReference? _notify;
+    private DotNetObjectReference<DrawerMenu>? _self;
+    private bool _wasConnected;
+
+    protected override void OnInitialized()
+    {
+        _wasConnected = UsrSsn.IsConnected;
+        UsrSsn.OnChanged += Refresh;
+        UsrSsn.OnCH_Changed += Refresh;
+        UsrSsn.OnIncomingMessage += OnIncoming;
+        Accounts.Changed += OnAccountChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _self = DotNetObjectReference.Create(this);
+        try { _notify = await JS.InvokeAsync<IJSObjectReference>("import", "./js/chatNotify.js"); }
+        catch { return; }
+
+        try { await _notify.InvokeVoidAsync("watchActive", _self); } catch { }
+        try { await _notify.InvokeVoidAsync("watchPresence", _self); } catch { }
+
+        try
+        {
+            _browserId = await _notify.InvokeAsync<string?>("getBrowserId");
+        }
+        catch { }
+
+        if (UsrSsn.IsConnected) await OnConnectedAsync();
+        else await AutoLoginAsync();
+    }
+
+    private string? _browserId;
+    private bool _autoConnecting;
+    private bool _autoLoginPending;
+
+    private async Task AutoLoginAsync()
+    {
+        if (_browserId is null || UsrSsn.IsConnected || _autoConnecting) return;
+        var acct = Accounts.Get(_browserId);
+        if (acct is null) return;
+
+        _autoLoginPending = true;
+        _autoConnecting = true;
+        try { await UsrSsn.ConnectAsync(acct.Value.Jid, acct.Value.Password); }
+        catch (Exception ex) { System.Console.WriteLine(ex); }
+        finally { _autoConnecting = false; }
+    }
+
+    private void OnAccountChanged(string browserId) => _ = InvokeAsync(async () =>
+    {
+        if (browserId != _browserId) return;
+
+        var acct = Accounts.Get(browserId);
+        if (acct is null)
+        {
+            ResetLocalState();
+            if (UsrSsn.IsConnected) await UsrSsn.DisconnectAsync();
+            return;
+        }
+
+        if (!UsrSsn.IsConnected)
+        {
+            await AutoLoginAsync();
+        }
+        else if (!string.Equals(UsrSsn.Jid, acct.Value.Jid, StringComparison.OrdinalIgnoreCase))
+        {
+            ResetLocalState();
+            await UsrSsn.DisconnectAsync();
+            _autoLoginPending = true;
+            await UsrSsn.ConnectAsync(acct.Value.Jid, acct.Value.Password);
+        }
+    });
+
+    private async Task OnConnectedAsync()
+    {
+        var renew = !_autoLoginPending;
+        _autoLoginPending = false;
+        if (_browserId is not null)
+            Accounts.Set(_browserId, UsrSsn.Jid, UsrSsn._password, renew);
+
+        if (_notify is null) return;
+
+        try { await _notify.InvokeVoidAsync("armPermission"); } catch { }
+
+        try
+        {
+            if (await _notify.InvokeAsync<bool>("isHidden"))
+                await UsrSsn.SetPresence("away", null);
+        }
+        catch { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        UsrSsn.OnChanged -= Refresh;
+        UsrSsn.OnCH_Changed -= Refresh;
+        UsrSsn.OnIncomingMessage -= OnIncoming;
+        Accounts.Changed -= OnAccountChanged;
+        _self?.Dispose();
+        if (_notify is not null)
+        {
+            try
+            {
+                await _notify.InvokeVoidAsync("stopWatching");
+                await _notify.InvokeVoidAsync("stopPresence");
+                await _notify.DisposeAsync();
+            }
+            catch { }
+        }
+    }
+
+    private void Refresh() => _ = InvokeAsync(async () =>
+    {
+        if (_wasConnected == UsrSsn.IsConnected) return;
+        _wasConnected = UsrSsn.IsConnected;
+        MarkDirty();
+        if (_wasConnected) await OnConnectedAsync();
+    });
+
+    private void OnIncoming(ChatModel m) => _ = InvokeAsync(() => NotifyAsync(m));
+
+    private async Task NotifyAsync(ChatModel m)
+    {
+        if (m.IsMine) return;
+        var key = m.MyTargetFullName;
+        _lastActivity[key] = DateTime.Now;
+
+        var pageActive = _notify is null;
+        if (_notify is not null)
+        {
+            try { pageActive = await _notify.InvokeAsync<bool>("isPageActive"); }
+            catch { }
+        }
+
+        if (IsOpen && Active == key && pageActive)
+        {
+            RefreshSide();
+            return;
+        }
+
+        _unread[key] = _unread.GetValueOrDefault(key) + 1;
+        if (Active != key) EnsureTab(key);
+        RefreshSide();
+
+        if (_notify is null) return;
+
+        var text = m.Text ?? "";
+        var body = ImageUrl.IsMatch(text.Trim()) || text.Contains("<img", StringComparison.OrdinalIgnoreCase)
+            ? "📷 Foto"
+            : PlainText(text);
+        if (body.Length == 0) body = "Pesan baru";
+        if (body.Length > 140) body = body[..140] + "…";
+
+        try { await _notify.InvokeVoidAsync("show", $"chat - {NameOf(key)}", body, key, _self, key); }
+        catch { }
+    }
+
+    [JSInvokable]
+    public Task OpenFromNotification(string key) => InvokeAsync(() =>
+    {
+        IsOpen = true;
+        _editorFocused = _searchFocused = false;
+        if (Active == key)
+        {
+            if (_unread.Remove(key)) RefreshSide();
+        }
+        else Open(key);
+        StateHasChanged();
+    });
+
+    [JSInvokable]
+    public Task OnPageActive() => InvokeAsync(() =>
+    {
+        if (IsOpen && Active is not null && _unread.Remove(Active))
+            RefreshSide();
+    });
+
+    [JSInvokable]
+    public async Task OnVisibilityChanged(bool visible)
+    {
+        if (!UsrSsn.IsConnected) return;
+        try { await UsrSsn.SetPresence(visible ? "chat" : "away", visible ? "Online" : null); }
+        catch (Exception ex) { System.Console.WriteLine(ex); }
+    }
+
+    [JSInvokable]
+    public async Task OnPageClosing()
+    {
+        try { await UsrSsn.DisconnectAsync(); }
+        catch (Exception ex) { System.Console.WriteLine(ex); }
+    }
+
+    private async Task OpenDrawer()
+    {
+        IsOpen = true;
+        if (Active is not null && _unread.Remove(Active)) RefreshSide();
+
+        if (_notify is not null)
+        {
+            try { await _notify.InvokeVoidAsync("requestPermission"); }
+            catch { }
+        }
+    }
+
+    private void OnOpenChanged()
+    {
+        if (!IsOpen)
+        {
+            _editorFocused = _searchFocused = false;   // drawer ditutup: jangan ada penanda fokus yang nyangkut
+            FlushIfIdle();
+            return;
+        }
+        if (Active is not null && _unread.Remove(Active)) RefreshSide();
+    }
+
+    private string JidOfKey(string key) =>
+        UsrSsn.Contacts?.Values.FirstOrDefault(j => j.Split('@')[0].Equals(key, StringComparison.OrdinalIgnoreCase)) ?? key;
+
+    private string NameOf(string key) =>
+        UsrSsn.Contacts?.FirstOrDefault(c => c.Value.Split('@')[0].Equals(key, StringComparison.OrdinalIgnoreCase)).Key ?? key;
+
+    private async Task Logout()
+    {
+        bool ok;
+        try { ok = await JS.InvokeAsync<bool>("confirm", "Keluar dari chat? Semua tab di browser ini ikut keluar."); }
+        catch { ok = true; }
+        if (!ok) return;
+
+        ResetLocalState();
+
+        if (_browserId is not null) Accounts.Clear(_browserId);
+        await UsrSsn.DisconnectAsync();     // aman dipanggil dua kali
+    }
+
+    private void ResetLocalState()
+    {
+        Active = null;
+        Draft = "";
+        _inputKey++;
+        _unread.Clear();
+        _lastActivity.Clear();
+        _editorFocused = _searchFocused = false;
+        RefreshSide();
+    }
+
+    private void Open(string key)
+    {
+        _unread.Remove(key);
+        if (Active != key)
+        {
+            if (Active is not null) PushTab(Active);
+
+            UsrSsn.OpenedTab?.Remove(key);
+            Active = key;
+            Draft = UsrSsn.Drafts.GetValueOrDefault(key, "");
+            _editorFocused = false;
+            _inputKey++;
+        }
+        RefreshSide();
+    }
+
+    private void Minimize()
+    {
+        if (Active is not null) PushTab(Active);
+        Active = null;
+        _editorFocused = false;
+        RefreshSide();
+    }
+
+    private void CloseActive()
+    {
+        Active = null;
+        _editorFocused = false;
+    }
+
+    private void CloseTab(string key)
+    {
+        UsrSsn.OpenedTab?.Remove(key);
+        RefreshSide();
+    }
+
+    private async Task Send(string html)
+    {
+        var key = Active;
+        if (key is null || IsBlank(html)) return;
+
+        var text = TrimEmptyBlocks(html);
+        Draft = "";
+        UsrSsn.Drafts.Remove(key);
+        _lastActivity[key] = DateTime.Now;
+        _editorFocused = false;
+        _inputKey++;
+        StateHasChanged();
+
+        await UsrSsn.SendAsync(JidOfKey(key), text);
+        if (Active == key)
+        {
+            _chatVersion++;
+            StateHasChanged();
+        }
+    }
+}
